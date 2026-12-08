@@ -344,7 +344,7 @@ function parseFloors(s){
   return s.split('+').flatMap(x=>{const [a,b]=x.split('-').map(Number);return b?Array.from({length:b-a+1},(_,i)=>a+i):[a]});
 }
 const CAT_HE={'Revit Floors':'רצפות וגג','Revit Windows':'חלונות וקירות מסך','Revit Walls':'קירות','Revit Railings':'מעקות','Revit Generic Models':'אלמנטים כלליים (פחים, מגשים)','Revit Doors':'דלתות','Revit Planting':'עצים','Revit Site':'קרקע','Revit Structural Framing':'שלד - קורות','Revit Structural Columns':'שלד - עמודים','Revit Columns':'עמודים','Revit Stairs':'מדרגות','Revit Handrails':'מאחזי יד','Revit Top Rails':'מעקות עליונים','Revit Landings':'פודסטים','Revit Parking':'חניה','Revit Entourage':'סביבה','Revit Casework':'ארונות'};
-const CAT_COL={'Revit Floors':0xc3c8ce,'Revit Windows':0x6fa6c4,'Revit Walls':0xd6cfc2,'Revit Railings':0x5f6a75,'Revit Generic Models':0x8c96a0,'Revit Doors':0x6b5b4b,'Revit Planting':0x6e9a5a,'Revit Site':0xaebc9e,'Revit Structural Framing':0x7f868d,'Revit Structural Columns':0x8d9399,'Revit Columns':0x8d9399,'Revit Stairs':0xb3b8be,'Revit Handrails':0x4f5760,'Revit Top Rails':0x4f5760,'Revit Landings':0xc3c8ce,'Revit Parking':0x9ea3a9,'Revit Entourage':0x9ea3a9,'Revit Casework':0xa98862};
+const CAT_COL={'Revit Floors':0xc3c8ce,'Revit Windows':0x4f6a82,'Revit Walls':0xd6cfc2,'Revit Railings':0x5f6a75,'Revit Generic Models':0x8c96a0,'Revit Doors':0x6b5b4b,'Revit Planting':0x6e9a5a,'Revit Site':0xaebc9e,'Revit Structural Framing':0x7f868d,'Revit Structural Columns':0x8d9399,'Revit Columns':0x8d9399,'Revit Stairs':0xb3b8be,'Revit Handrails':0x4f5760,'Revit Top Rails':0x4f5760,'Revit Landings':0xc3c8ce,'Revit Parking':0x9ea3a9,'Revit Entourage':0x9ea3a9,'Revit Casework':0xa98862};
 const MINE=['Revit Floors','Revit Walls','Revit Structural Framing','Revit Structural Columns','Revit Columns','Revit Windows','Revit Generic Models','Revit Doors','Revit Railings','Revit Top Rails','Revit Handrails'];
 let REAL=null;
 // אלמנטי Revit שמוסתרים תמיד (dbId): משטח רצפה משולש שבולט בין הקרקע לקומה 1
@@ -362,7 +362,7 @@ function buildReal(){
     let vo=0,io=0;const main=gd.cat==='Revit Windows'&&!gd.glass;
     gd.list.forEach((i,li)=>{
       const g=im[i*4],m=i*12,e0=mt[m],e1=mt[m+1],e2=mt[m+2],e4=mt[m+3],e5=mt[m+4],e6=mt[m+5],e8=mt[m+6],e9=mt[m+7],e10=mt[m+8],e12=mt[m+9],e13=mt[m+10],e14=mt[m+11];
-      tmp.setHex(gd.glass?0x8fc3dd:(CAT_COL[gd.cat]??cols[im[i*4+1]][0]));const r=tmp.r*255|0,gg=tmp.g*255|0,b=tmp.b*255|0;
+      tmp.setHex(gd.glass?0x5aa9e6:(CAT_COL[gd.cat]??cols[im[i*4+1]][0]));const r=tmp.r*255|0,gg=tmp.g*255|0,b=tmp.b*255|0;
       const p0=gt[g*4],pc=gt[g*4+1],i0=gt[g*4+2],ic2=gt[g*4+3],vs=vo,fl=gd.cat==='Revit Floors'&&!gd.glass;let fu0=1e9,fu1=-1e9,fv0=1e9,fv1=-1e9;
       for(let k=0;k<pc;k++){const x=gp[(p0+k)*3],y=gp[(p0+k)*3+1],z=gp[(p0+k)*3+2];
         const wx=(e0*x+e4*y+e8*z+e12)*K,wy=(e1*x+e5*y+e9*z+e13)*K,wz=(e2*x+e6*y+e10*z+e14)*K;
@@ -402,7 +402,7 @@ function v3d(){
   const scene=new THREE.Scene();
   scene.background=new THREE.Color(getComputedStyle(document.body).backgroundColor);
   const cam=new THREE.PerspectiveCamera(45,w/h,1,3000);cam.position.set(-120,80,130);
-  const rd=new THREE.WebGLRenderer({antialias:true});rd.setPixelRatio(Math.min(devicePixelRatio,2));rd.setSize(w,h);el.appendChild(rd.domElement);
+  const rd=new THREE.WebGLRenderer({antialias:true});rd.setPixelRatio(Math.max(Math.min(devicePixelRatio,3),2));rd.setSize(w,h);el.appendChild(rd.domElement);
   const ctl=new THREE.OrbitControls(cam,rd.domElement);ctl.target.set(0,20,0);ctl.update();
   scene.add(new THREE.AmbientLight(0xffffff,.75));
   const dl=new THREE.DirectionalLight(0xffffff,.7);dl.position.set(60,120,80);scene.add(dl);
@@ -440,10 +440,10 @@ function v3d(){
     const hide=S.v3hide=S.v3hide||{};
     if(!S.v3def){Object.keys(CAT_HE).forEach(c=>{hide[c]=!MINE.includes(c)});S.v3def=1;save()}
     REAL.groups.forEach(gd=>{
-      const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:gd.glass,opacity:gd.glass?.45:1,depthWrite:!gd.glass});
+      const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:gd.glass,opacity:gd.glass?.4:1,depthWrite:!gd.glass});
       const mesh=new THREE.Mesh(gd.geom,mat);mesh.userData=gd;mesh.visible=!hide[gd.cat];real.add(mesh);realMeshes.push(mesh);
     });
-    scene.children.forEach(l=>{if(l.isAmbientLight)l.intensity=.45;if(l.isDirectionalLight)l.intensity=1});
+    scene.children.forEach(l=>{if(l.isAmbientLight)l.intensity=.6;if(l.isDirectionalLight)l.intensity=1.15});
     scene.add(new THREE.HemisphereLight(0xffffff,0x667788,.25));
     const cs=[...new Set(REAL.groups.map(g=>g.cat))];
     vcats.innerHTML=`<span style="display:flex;gap:6px"><button class="act" data-q="mine">הכל שלי</button><button class="act" data-q="all">הכל</button><button class="act" data-q="none">נקה</button></span>`+cs.map(c=>`<label><input type="checkbox" data-c="${c}" ${hide[c]?'':'checked'}> ${CAT_HE[c]||c}</label>`).join('');
