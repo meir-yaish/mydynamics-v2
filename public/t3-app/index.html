@@ -141,6 +141,7 @@ const W={0:0,1:.5,2:1};
 const pkProg=p=>STAGES.reduce((a,[k])=>a+W[p.st[k]],0)/STAGES.length;
 const stageProg=(arr,k)=>arr.length?arr.reduce((a,p)=>a+W[p.st[k]],0)/arr.length:0;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const zAreaZ=z=>zArea(z.pts)+(z.more||[]).reduce((a,p)=>a+zArea(p),0);
 const zArea=pts=>{let x=0,y=0,z=0;for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];x+=(a[1]-b[1])*(a[2]+b[2]);y+=(a[2]-b[2])*(a[0]+b[0]);z+=(a[0]-b[0])*(a[1]+b[1])}return Math.hypot(x,y,z)/2};
 const f1=n=>(Math.round(n*10)/10).toLocaleString('he-IL');
 
@@ -443,7 +444,7 @@ function v3d(){
     const hide=S.v3hide=S.v3hide||{};
     if(!S.v3def){Object.keys(CAT_HE).forEach(c=>{hide[c]=!MINE.includes(c)});S.v3def=1;save()}
     REAL.groups.forEach(gd=>{
-      const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:gd.glass,opacity:gd.glass?.62:1,depthWrite:!gd.glass});
+      const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:gd.glass,opacity:gd.glass?.38:1,depthWrite:!gd.glass});
       const mesh=new THREE.Mesh(gd.geom,mat);mesh.userData=gd;mesh.visible=!hide[gd.cat];real.add(mesh);realMeshes.push(mesh);
     });
     scene.children.forEach(l=>{if(l.isAmbientLight)l.intensity=.42;if(l.isDirectionalLight)l.intensity=.8});
@@ -495,7 +496,7 @@ function v3d(){
   }
   // ----- סימון אזורי עבודה / חבילות עבודה: קו אדום-צהוב שנסגר לשטח -----
   const Z=S.zones=S.zones||[];
-  if(window.T3ZONES&&!S.zseed){window.T3ZONES.forEach(z=>{if(!Z.some(x=>x.id===z.id))Z.push(JSON.parse(JSON.stringify(z)))});S.zseed=1;save()}
+  if(window.T3ZONES&&S.zseed!==2){for(let i=Z.length-1;i>=0;i--)if(/^zg/.test(Z[i].id))Z.splice(i,1);window.T3ZONES.forEach(z=>Z.push(JSON.parse(JSON.stringify(z))));S.zseed=2;save()}
   const zg=new THREE.Group(),dg=new THREE.Group();scene.add(zg);scene.add(dg);
   let drawMode=false,cur=[],hideMode=false;
   const RED=new THREE.Color(0xe53935),YEL=new THREE.Color(0xffd60a),YAX=new THREE.Vector3(0,1,0),cylT=new THREE.CylinderGeometry(1,1,1,6,1,false);
@@ -525,9 +526,21 @@ function v3d(){
     const tri=THREE.ShapeUtils.triangulateShape(P.map(p=>new THREE.Vector2(p.dot(u),p.dot(v))),[]);
     const pos=[];P.forEach(p=>pos.push(p.x,p.y,p.z));
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(tri.flat());
-    return new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:type==='pkg'?0xffd60a:0xe53935,transparent:true,opacity:.18,side:THREE.DoubleSide,depthWrite:false}));
+    return new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:type==='pkg'?0xffd60a:0xe53935,transparent:true,opacity:type==='pkg'?.3:.18,side:THREE.DoubleSide,depthWrite:false}));
   }
-  function zBuild(){clearG(zg);Z.forEach(z=>{const P=toV(z.pts);zg.add(tape(P,true));const f=fill(P,z.type);if(f)zg.add(f)})}
+  function zBuild(){clearG(zg);Z.forEach(z=>{[z.pts,...(z.more||[])].forEach(pp=>{const P=toV(pp);zg.add(tape(P,true));const f=fill(P,z.type);if(f)zg.add(f)});zLabel(z)})}
+  function zLabel(z){
+    if(z.type!=='pkg'||!z.pts||z.pts.length<3)return;
+    const P=toV(z.pts),c=new THREE.Vector3();P.forEach(p=>c.add(p));c.divideScalar(P.length);
+    const nr=normalOf(P).normalize();/* כיוון החוצה מהמגדל (לא לפי המצלמה) */
+    const uu=c.x*.866025+c.z*.5,tc=uu>-90?new THREE.Vector3(-78.2,c.y,-10.5):new THREE.Vector3(-104.9,c.y,-28.3);
+    if(nr.dot(c.clone().sub(tc))<0)nr.negate();
+    const cv2=document.createElement('canvas');cv2.width=256;cv2.height=96;const x=cv2.getContext('2d');
+    x.fillStyle='rgba(255,255,255,.92)';x.fillRect(0,0,256,96);x.lineWidth=6;x.strokeStyle='#e53935';x.strokeRect(3,3,250,90);
+    x.fillStyle='#111';x.font='bold 56px Segoe UI,Arial';x.textAlign='center';x.textBaseline='middle';x.fillText(z.name,128,50);
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv2),transparent:true}));
+    sp.scale.set(5.6,2.1,1);sp.position.copy(c.add(nr.multiplyScalar(1.8)));sp.renderOrder=50;zg.add(sp);
+  }
   function zCur(){
     clearG(dg);if(!cur.length)return;if(cur.length>1)dg.add(tape(cur,false));
     cur.forEach((p,i)=>{const s=new THREE.Mesh(new THREE.SphereGeometry(i?.22:.4,12,8),new THREE.MeshBasicMaterial({color:i?0xffffff:0x1e9e5a}));s.position.copy(p);dg.add(s)});
@@ -565,10 +578,10 @@ function v3d(){
         <div style="display:flex;gap:6px;align-items:center"><input class="zn" value="${esc(z.name)}" style="flex:1;min-width:0"><button class="act zf" title="מרכז מצלמה על האזור">⌖</button><button class="act zd" title="מחק אזור">🗑</button></div>
         <div style="display:flex;gap:6px;margin-top:6px"><select class="zy"><option value="zone" ${z.type==='zone'?'selected':''}>אזור עבודה</option><option value="pkg" ${z.type==='pkg'?'selected':''}>חבילת עבודה</option></select>
         <select class="zk" style="flex:1;min-width:0"><option value="">— ללא קישור למשימה —</option>${tasks.replace(`value="${esc(z.task)}"`,`value="${esc(z.task)}" selected`)}</select></div>
-        <div class="leg">${f1(zArea(z.pts))} מ"ר${pk?` · התקדמות ${pct(pkProg(pk))}`:''}</div></div>`}).join('');
+        <div class="leg">${f1(zAreaZ(z))} מ"ר${pk?` · התקדמות ${pct(pkProg(pk))}`:''}</div></div>`}).join('');
     zl.innerHTML=`<h2>אזורי עבודה וחבילות (${Z.length})</h2><div id="zst" class="leg"></div>
       <div id="zbt" style="display:none;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="act" id="zOk">✓ סגור אזור</button><button class="act" id="zUndo">↶ נקודה אחרונה</button><button class="act" id="zCan">ביטול</button></div>
-      ${rows||'<div class="leg">עדיין לא סומנו אזורים.</div>'}${Z.length?`<div class="leg">סה"כ ${f1(Z.reduce((a,z)=>a+zArea(z.pts),0))} מ"ר</div>`:''}`;
+      ${rows||'<div class="leg">עדיין לא סומנו אזורים.</div>'}${Z.length?`<div class="leg">סה"כ ${f1(Z.reduce((a,z)=>a+zAreaZ(z),0))} מ"ר</div>`:''}`;
     zl.querySelectorAll('.zr').forEach(r=>{const z=Z.find(x=>x.id===r.dataset.z);
       r.querySelector('.zn').onchange=e=>{z.name=e.target.value.trim()||z.name;save()};
       r.querySelector('.zy').onchange=e=>{z.type=e.target.value;save();zBuild()};
@@ -653,7 +666,7 @@ bExp.onclick=()=>{
     ...Object.fromEntries(STAGES.map(([k,t])=>[t,['לא בוצע','בתהליך','בוצע'][p.st[k]]])),אחוז:Math.round(pkProg(p)*100)/100,התחלה:p.start,סיום:p.end}))),'מעקב');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(S.boq.filter(r=>!r.hdr).map(r=>({סעיף:r.no,טיפוס:r.type,תיאור:r.desc,יחידה:r.unit,כמות:r.qty,מחיר:r.price,סהכ:r.total,מבוצע:r.done,שווי_שבוצע:r.qty?Math.round(r.price*Math.min(r.done,r.qty)):0}))),'כמויות');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(GLASSPLAN.map((r,i)=>({חזית:r[1],מגדל:r[2]==='-'?'מרפסת':r[2],קומה:r[3],קבוצה:r[6],סוג:r[5],סטטוס:PL_ST[pst(i)]}))),'תוכנית זכוכית');
-  if((S.zones||[]).length)XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(S.zones.map(z=>({שם:z.name,סוג:z.type==='pkg'?'חבילת עבודה':'אזור עבודה',משימה:z.task,'שטח מ"ר':Math.round(zArea(z.pts)*10)/10,נקודות:z.pts.length}))),'אזורי עבודה');
+  if((S.zones||[]).length)XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(S.zones.map(z=>({שם:z.name,סוג:z.type==='pkg'?'חבילת עבודה':'אזור עבודה',משימה:z.task,'שטח מ"ר':Math.round(zAreaZ(z)*10)/10,נקודות:z.pts.length}))),'אזורי עבודה');
   XLSX.writeFile(wb,'T3-Tracker-'+new Date().toISOString().slice(0,10)+'.xlsx');
 };
 bJson.onclick=()=>{
