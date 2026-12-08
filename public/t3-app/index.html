@@ -497,11 +497,12 @@ function v3d(){
   // ----- סימון אזורי עבודה / חבילות עבודה: קו אדום-צהוב שנסגר לשטח -----
   const Z=S.zones=S.zones||[];
   if(window.T3ZONES&&S.zseed!==2){for(let i=Z.length-1;i>=0;i--)if(/^zg/.test(Z[i].id))Z.splice(i,1);window.T3ZONES.forEach(z=>Z.push(JSON.parse(JSON.stringify(z))));S.zseed=2;save()}
-  const zg=new THREE.Group(),dg=new THREE.Group();scene.add(zg);scene.add(dg);
-  let drawMode=false,cur=[],hideMode=false;
+  const zg=new THREE.Group(),dg=new THREE.Group(),hg=new THREE.Group();scene.add(zg);scene.add(dg);scene.add(hg);
+  let drawMode=false,cur=[],hideMode=false,zSel='';
   const RED=new THREE.Color(0xe53935),YEL=new THREE.Color(0xffd60a),YAX=new THREE.Vector3(0,1,0),cylT=new THREE.CylinderGeometry(1,1,1,6,1,false);
   const toV=pts=>pts.map(p=>new THREE.Vector3(p[0],p[1],p[2]));
-  const clearG=g=>{while(g.children.length){const o=g.children[0];g.remove(o);o.geometry.dispose();o.material.dispose()}};
+  const disp=o=>o.traverse(c=>{if(c.geometry)c.geometry.dispose();if(c.material){if(c.material.map)c.material.map.dispose();c.material.dispose()}});
+  const clearG=g=>{while(g.children.length){const o=g.children[0];g.remove(o);disp(o)}};
   function normalOf(P){const n=new THREE.Vector3();for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];n.x+=(a.y-b.y)*(a.z+b.z);n.y+=(a.z-b.z)*(a.x+b.x);n.z+=(a.x-b.x)*(a.y+b.y)}return n}
   function tape(P,closed){
     const pos=[],col=[],idx=[],n=P.length,m=closed?n:n-1,q=new THREE.Quaternion(),mt=new THREE.Matrix4(),sc=new THREE.Vector3();let k=0,base=0;
@@ -528,8 +529,52 @@ function v3d(){
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(tri.flat());
     return new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:type==='pkg'?0xffd60a:0xe53935,transparent:true,opacity:type==='pkg'?.3:.18,side:THREE.DoubleSide,depthWrite:false}));
   }
-  function zBuild(){clearG(zg);Z.forEach(z=>{[z.pts,...(z.more||[])].forEach(pp=>{const P=toV(pp);zg.add(tape(P,true));const f=fill(P,z.type);if(f)zg.add(f)});zLabel(z)})}
-  function zLabel(z){
+  function zMake(z){const gp=new THREE.Group();gp.userData.zid=z.id;[z.pts,...(z.more||[])].forEach(pp=>{const P=toV(pp);gp.add(tape(P,true));const f=fill(P,z.type);if(f)gp.add(f)});zLabel(z,gp);return gp}
+  function zBuild(){clearG(zg);Z.forEach(z=>zg.add(zMake(z)));zHandles()}
+  function zRebuildOne(z){const old=zg.children.find(g=>g.userData.zid===z.id);if(old){zg.remove(old);disp(old)}zg.add(zMake(z))}
+  /* ---- עיצוב צורה: מנעול לכל חבילה; פתוח = נקודות לגרירה ---- */
+  const hGeo=new THREE.SphereGeometry(1,12,8),hMatV=new THREE.MeshBasicMaterial({color:0x1e6fe0,depthTest:false,transparent:true}),hMatM=new THREE.MeshBasicMaterial({color:0xffffff,depthTest:false,transparent:true});
+  function zHandles(){
+    clearG(hg);
+    Z.filter(z=>z.edit).forEach(z=>[z.pts,...(z.more||[])].forEach((pts,part)=>{
+      pts.forEach((pt,i)=>{
+        const a=new THREE.Mesh(hGeo,hMatV);a.scale.setScalar(.7);a.position.set(...pt);a.renderOrder=100;a.userData={z,part,i,mid:false};hg.add(a);
+        const nx=pts[(i+1)%pts.length],m=[(pt[0]+nx[0])/2,(pt[1]+nx[1])/2,(pt[2]+nx[2])/2];
+        const b=new THREE.Mesh(hGeo,hMatM);b.scale.setScalar(.4);b.position.set(...m);b.renderOrder=100;b.userData={z,part,i,mid:true,pos:m};hg.add(b);
+      });
+    }));
+  }
+  function zToggle(z){zSel=z.id;z.edit=!z.edit;save();zRebuildOne(z);zHandles();zList()}
+  const hray=new THREE.Raycaster(),hm=new THREE.Vector2();let hdrag=null,lp=null;
+  const hNDC=e=>{const r=rd.domElement.getBoundingClientRect();hm.set(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1);hray.setFromCamera(hm,cam)};
+  const hPts=d=>d.part===0?d.z.pts:d.z.more[d.part-1];
+  el.addEventListener('pointerdown',e=>{
+    lp=[e.clientX,e.clientY];
+    if(e.button!==0||!hg.children.length||!hg.visible)return;hNDC(e);
+    const h=hray.intersectObjects(hg.children,false)[0];if(!h)return;
+    e.stopPropagation();e.preventDefault();down=null;lp=null;
+    const d=h.object.userData,pts=hPts(d);let i=d.i;
+    if(d.mid){pts.splice(i+1,0,d.pos.map(x=>+x.toFixed(3)));i=i+1}
+    const nr=normalOf(toV(pts)).normalize();
+    hdrag={z:d.z,pts,i,plane:new THREE.Plane().setFromNormalAndCoplanarPoint(nr,new THREE.Vector3(...pts[i]))};
+    ctl.enabled=false;
+  },true);
+  addEventListener('pointermove',e=>{
+    if(!hdrag)return;hNDC(e);const p=new THREE.Vector3();
+    if(hray.ray.intersectPlane(hdrag.plane,p)){hdrag.pts[hdrag.i]=[+p.x.toFixed(3),+p.y.toFixed(3),+p.z.toFixed(3)];zRebuildOne(hdrag.z);zHandles()}
+  });
+  addEventListener('pointerup',()=>{if(!hdrag)return;const z=hdrag.z;hdrag=null;ctl.enabled=true;save();zList()});
+  el.addEventListener('pointerup',e=>{
+    if(!lp||hdrag)return;const m=Math.hypot(e.clientX-lp[0],e.clientY-lp[1]);lp=null;if(m>4)return;
+    hNDC(e);const sp=[];zg.traverse(o=>{if(o.isSprite)sp.push(o)});
+    const h=hray.intersectObjects(sp,false)[0];
+    if(h){const z=Z.find(x=>x.id===h.object.userData.lockFor);if(z){down=null;zToggle(z)}}
+  },true);
+  el.addEventListener('dblclick',e=>{
+    hNDC(e);const h=hray.intersectObjects(hg.children,false)[0];if(!h||h.object.userData.mid)return;
+    const d=h.object.userData,pts=hPts(d);if(pts.length>3){pts.splice(d.i,1);save();zRebuildOne(d.z);zHandles()}
+  });
+  function zLabel(z,gp){
     if(z.type!=='pkg'||!z.pts||z.pts.length<3)return;
     const P=toV(z.pts),c=new THREE.Vector3();P.forEach(p=>c.add(p));c.divideScalar(P.length);
     const nr=normalOf(P).normalize();/* כיוון החוצה מהמגדל (לא לפי המצלמה) */
@@ -537,9 +582,9 @@ function v3d(){
     if(nr.dot(c.clone().sub(tc))<0)nr.negate();
     const cv2=document.createElement('canvas');cv2.width=256;cv2.height=96;const x=cv2.getContext('2d');
     x.fillStyle='rgba(255,255,255,.92)';x.fillRect(0,0,256,96);x.lineWidth=6;x.strokeStyle='#e53935';x.strokeRect(3,3,250,90);
-    x.fillStyle='#111';x.font='bold 56px Segoe UI,Arial';x.textAlign='center';x.textBaseline='middle';x.fillText(z.name,128,50);
+    x.fillStyle='#111';x.font='bold 56px Segoe UI,Arial';x.textAlign='center';x.textBaseline='middle';x.fillText((z.edit?'🔓 ':'🔒 ')+z.name,128,50);
     const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv2),transparent:true}));
-    sp.scale.set(5.6,2.1,1);sp.position.copy(c.add(nr.multiplyScalar(1.8)));sp.renderOrder=50;zg.add(sp);
+    sp.scale.set(5.6,2.1,1);sp.position.copy(c.add(nr.multiplyScalar(1.8)));sp.renderOrder=50;sp.userData.lockFor=z.id;gp.add(sp);
   }
   function zCur(){
     clearG(dg);if(!cur.length)return;if(cur.length>1)dg.add(tape(cur,false));
@@ -559,7 +604,7 @@ function v3d(){
   function zClose(){
     if(cur.length<3){zStatus('נדרשות לפחות 3 נקודות לסגירת אזור.');return}
     Z.push({id:'z'+Date.now().toString(36),name:'אזור '+(Z.length+1),type:'zone',task:'',pts:cur.map(p=>[+p.x.toFixed(3),+p.y.toFixed(3),+p.z.toFixed(3)])});
-    cur=[];zCur();save();zBuild();zList();
+    cur=[];zCur();save();zSel=Z[Z.length-1].id;zBuild();zList();
   }
   function zMode(on){
     drawMode=on;cur=[];zCur();zBtn.textContent=on?'■ סיום סימון':'✎ סימון אזור (קו אדום-צהוב)';
@@ -573,22 +618,24 @@ function v3d(){
   }
   function zList(){
     const tasks=S.pk.map(p=>`<option value="${esc(p.task)}">${esc(p.task)} · ${p.bld} ${esc(p.facade)} ק׳${esc(p.floors)}</option>`).join('');
-    const rows=Z.map(z=>{const pk=S.pk.find(p=>p.task===z.task);
+    const rows=Z.filter(z=>z.id===zSel).map(z=>{const pk=S.pk.find(p=>p.task===z.task);
       return `<div class="zr" data-z="${z.id}">
-        <div style="display:flex;gap:6px;align-items:center"><input class="zn" value="${esc(z.name)}" style="flex:1;min-width:0"><button class="act zf" title="מרכז מצלמה על האזור">⌖</button><button class="act zd" title="מחק אזור">🗑</button></div>
+        <div style="display:flex;gap:6px;align-items:center"><input class="zn" value="${esc(z.name)}" style="flex:1;min-width:0"><button class="act zlk" title="${z.edit?'נעל צורה':'פתח לעיצוב צורה'}">${z.edit?'🔓':'🔒'}</button><button class="act zf" title="מרכז מצלמה על האזור">⌖</button><button class="act zd" title="מחק אזור">🗑</button></div>
         <div style="display:flex;gap:6px;margin-top:6px"><select class="zy"><option value="zone" ${z.type==='zone'?'selected':''}>אזור עבודה</option><option value="pkg" ${z.type==='pkg'?'selected':''}>חבילת עבודה</option></select>
         <select class="zk" style="flex:1;min-width:0"><option value="">— ללא קישור למשימה —</option>${tasks.replace(`value="${esc(z.task)}"`,`value="${esc(z.task)}" selected`)}</select></div>
         <div class="leg">${f1(zAreaZ(z))} מ"ר${pk?` · התקדמות ${pct(pkProg(pk))}`:''}</div></div>`}).join('');
-    zl.innerHTML=`<h2>אזורי עבודה וחבילות (${Z.length})</h2><div id="zst" class="leg"></div>
+    zl.innerHTML=`<h2>אזורי עבודה וחבילות (${Z.length})</h2>
+      <select id="zSelect" style="width:100%;margin-bottom:8px"><option value="">— בחר חבילה / אזור —</option>${[...Z].sort((a,b)=>(parseInt(String(a.name).replace(/\D/g,''))||999)-(parseInt(String(b.name).replace(/\D/g,''))||999)).map(z=>`<option value="${z.id}" ${z.id===zSel?'selected':''}>${esc(z.name)}${z.task&&z.task!==z.name?' · '+esc(z.task):''}${z.edit?' 🔓':''}</option>`).join('')}</select><div id="zst" class="leg"></div><div class="leg">🔒 נעול · 🔓 פתוח לעיצוב: גרור נקודות כחולות, גרור נקודה לבנה להוספת נקודה, לחיצה כפולה על נקודה כחולה למחיקה. אפשר גם ללחוץ על התווית בתלת-מימד.</div>
       <div id="zbt" style="display:none;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="act" id="zOk">✓ סגור אזור</button><button class="act" id="zUndo">↶ נקודה אחרונה</button><button class="act" id="zCan">ביטול</button></div>
-      ${rows||'<div class="leg">עדיין לא סומנו אזורים.</div>'}${Z.length?`<div class="leg">סה"כ ${f1(Z.reduce((a,z)=>a+zAreaZ(z),0))} מ"ר</div>`:''}`;
+      ${rows||(Z.length?'<div class="leg">בחר חבילה מהרשימה כדי להציג את פרטיה.</div>':'<div class="leg">עדיין לא סומנו אזורים.</div>')}${Z.length?`<div class="leg">סה"כ ${f1(Z.reduce((a,z)=>a+zAreaZ(z),0))} מ"ר</div>`:''}`;
     zl.querySelectorAll('.zr').forEach(r=>{const z=Z.find(x=>x.id===r.dataset.z);
       r.querySelector('.zn').onchange=e=>{z.name=e.target.value.trim()||z.name;save()};
       r.querySelector('.zy').onchange=e=>{z.type=e.target.value;save();zBuild()};
       r.querySelector('.zk').onchange=e=>{z.task=e.target.value;save();zList()};
-      r.querySelector('.zf').onclick=()=>zFocus(z);
+      r.querySelector('.zf').onclick=()=>zFocus(z);r.querySelector('.zlk').onclick=()=>zToggle(z);
       r.querySelector('.zd').onclick=()=>{if(confirm('למחוק את "'+z.name+'"?')){Z.splice(Z.indexOf(z),1);save();zBuild();zList()}};
     });
+    zl.querySelector('#zSelect').onchange=e=>{zSel=e.target.value;zList();const z=Z.find(x=>x.id===zSel);if(z)zFocus(z)};
     zOk.onclick=zClose;zUndo.onclick=()=>{cur.pop();zCur();zStatus()};zCan.onclick=()=>{cur=[];zCur();zStatus()};
     zStatus();
   }
@@ -598,7 +645,7 @@ function v3d(){
     else if(e.key==='Escape'){if(cur.length){cur=[];zCur();zStatus()}else zMode(false)}
     else if(e.key==='Backspace'){e.preventDefault();cur.pop();zCur();zStatus()}
   }
-  function zSync(){zg.visible=real.visible&&zShow.checked;dg.visible=real.visible;zl.style.display=real.visible?'':'none';fc.style.display=real.visible?'':'none';if(!real.visible&&drawMode)zMode(false);if(!real.visible)rd.clippingPlanes=[]}
+  function zSync(){zg.visible=real.visible&&zShow.checked;hg.visible=zg.visible;dg.visible=real.visible;zl.style.display=real.visible?'':'none';fc.style.display=real.visible?'':'none';if(!real.visible&&drawMode)zMode(false);if(!real.visible)rd.clippingPlanes=[]}
   const hBtn=document.getElementById('hBtn');
   hBtn.onclick=()=>{hideMode=!hideMode;if(hideMode&&drawMode)zMode(false);hBtn.textContent=hideMode?'■ סיום הסתרה':'🗑 הסתר אלמנט';hBtn.style.background=hideMode?'#e53935':'';hBtn.style.color=hideMode?'#fff':'';rd.domElement.style.cursor=hideMode?'crosshair':''};
   document.getElementById('hRst').onclick=()=>{S.hdb=[];save();REAL=null;render()};
