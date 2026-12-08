@@ -9,6 +9,7 @@
 <script src="vendor/OrbitControls.js"></script>
 <script src="vendor/GLTFLoader.js"></script>
 <script src="model-data.js"></script>
+<script src="zones-seed.js"></script>
 <style>
 :root{--bg:#f4f6f8;--card:#fff;--ink:#1c2733;--mute:#6b7785;--line:#dde3ea;--brand:#0b5cab;--ok:#1e9e5a;--prog:#e8a317;--no:#c9d1da;--bad:#d64545}
 @media (prefers-color-scheme:dark){:root{--bg:#12171d;--card:#1a2129;--ink:#e6ebf0;--mute:#93a0ad;--line:#2b3540;--brand:#5ba3ee;--no:#3a4551}}
@@ -494,6 +495,7 @@ function v3d(){
   }
   // ----- סימון אזורי עבודה / חבילות עבודה: קו אדום-צהוב שנסגר לשטח -----
   const Z=S.zones=S.zones||[];
+  if(window.T3ZONES&&!S.zseed){window.T3ZONES.forEach(z=>{if(!Z.some(x=>x.id===z.id))Z.push(JSON.parse(JSON.stringify(z)))});S.zseed=1;save()}
   const zg=new THREE.Group(),dg=new THREE.Group();scene.add(zg);scene.add(dg);
   let drawMode=false,cur=[],hideMode=false;
   const RED=new THREE.Color(0xe53935),YEL=new THREE.Color(0xffd60a),YAX=new THREE.Vector3(0,1,0),cylT=new THREE.CylinderGeometry(1,1,1,6,1,false);
